@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111522" />
+    <meta name="description" content="เรียนรู้โน้ตดนตรีไทยด้วยท่ามือและกล้องเว็บแคม ประมวลผลในอุปกรณ์ของคุณ" />
+    <title>Thai Note Hand Signs</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Thai Note Hand Signs">
+          <span class="brand-mark">♪</span>
+          <span>THAI NOTE <strong>HAND SIGNS</strong></span>
+        </a>
+        <span class="privacy"><span class="privacy-dot"></span> ประมวลผลบนอุปกรณ์ของคุณ</span>
+      </header>
+
+      <main>
+        <section class="intro">
+          <p class="eyebrow">LEARN MUSIC WITH YOUR HANDS</p>
+          <h1>ทำท่ามือ แล้วรู้จักโน้ต</h1>
+          <p class="intro-copy">ให้กล้องเห็นช่วงเอวถึงศีรษะ ยกมือทำท่า แล้วเว็บจะแสดงชื่อโน้ตให้ทันที</p>
+        </section>
+
+        <section class="workbench" aria-label="ตัวตรวจจับท่ามือ">
+          <div class="camera-card">
+            <div class="camera-frame" id="camera-frame">
+              <video id="camera" autoplay playsinline muted></video>
+              <canvas id="overlay"></canvas>
+              <div class="camera-placeholder" id="camera-placeholder">
+                <div class="camera-icon">◎</div>
+                <p>เปิดกล้องเพื่อเริ่มเล่น</p>
+                <span>จัดตำแหน่งให้เห็นไหล่ทั้งสองข้าง</span>
+              </div>
+              <div class="camera-badge" id="camera-badge"><span></span> <b id="status">ยังไม่เปิดกล้อง</b></div>
+            </div>
+            <div class="camera-controls">
+              <button class="primary-button" id="start-button" type="button">เปิดกล้อง</button>
+              <button class="secondary-button" id="stop-button" type="button" disabled>ปิดกล้อง</button>
+              <button class="icon-button" id="mirror-button" type="button" aria-pressed="true" title="กลับภาพซ้ายขวา">↔</button>
+              <button class="icon-button sound-button" id="sound-button" type="button" aria-pressed="true" title="เปิด/ปิดเสียง">♫</button>
+            </div>
+            <p class="camera-help" id="help-text">กด “เปิดกล้อง” แล้วอนุญาตให้เว็บไซต์ใช้กล้อง</p>
+          </div>
+
+          <aside class="result-card">
+            <div class="result-heading">
+              <div>
+                <p class="eyebrow">DETECTED NOTE</p>
+                <h2>โน้ตของคุณ</h2>
+              </div>
+              <span class="note-sparkle">✳</span>
+            </div>
+            <div class="note-display" aria-live="polite">
+              <span class="note-name" id="note-name">—</span>
+              <span class="note-caption" id="note-caption">รอท่ามือ</span>
+            </div>
+            <div class="result-divider"></div>
+            <div class="readout"><span>ตำแหน่งมือ</span><strong id="height-value">—</strong></div>
+            <div class="readout"><span>ความมั่นใจ</span><strong id="confidence-value">—</strong></div>
+            <div class="note-list" aria-label="ลำดับโน้ต">
+              <span>Do</span><span>Re</span><span>Mi</span><span>Fa</span>
+              <span>Sol</span><span>La</span><span>Ti</span><span>Do↑</span>
+            </div>
+            <div class="tip">
+              <span class="tip-icon">✦</span>
+              <p><strong>เคล็ดลับ</strong><br />หันหน้าเข้ากล้อง ยกมือให้อยู่ในระดับของโน้ต และมีแสงสว่างเพียงพอ</p>
+            </div>
+          </aside>
+        </section>
+
+        <section class="howto">
+          <div class="howto-title"><span>01</span><h2>เริ่มเล่นใน 3 ขั้นตอน</h2></div>
+          <div class="steps">
+            <article><span class="step-number">1</span><div><h3>อนุญาตกล้อง</h3><p>กดเปิดกล้องและเลือก Allow เมื่อเบราว์เซอร์ถาม</p></div></article>
+            <article><span class="step-number">2</span><div><h3>ยืนให้พอดีเฟรม</h3><p>เห็นตั้งแต่เอวถึงศีรษะ รวมถึงไหล่ทั้งสองข้าง</p></div></article>
+            <article><span class="step-number">3</span><div><h3>ทำท่ามือค้างไว้</h3><p>ยกมือในระดับโน้ต แล้วชื่อโน้ตจะปรากฏและอ่านออกเสียง</p></div></article>
+          </div>
+        </section>
+      </main>
+      <footer>วิดีโอจากกล้องถูกประมวลผลในเบราว์เซอร์และไม่ถูกส่งไปยังเซิร์ฟเวอร์</footer>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

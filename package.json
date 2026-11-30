@@ -1,0 +1,16 @@
+{
+  "name": "thai-note-hand-signs-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "test": "node --test web/src/classifier.test.js"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.22"
+  },
+  "devDependencies": {
+    "vite": "^7.2.2"
+  }
+}

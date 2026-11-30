@@ -1,0 +1,23 @@
+# Copied into the share zip by make_share_zip.ps1 (not used in the dev folder,
+# so `uv` never touches the dev .venv). A friend runs:  uv run main.py
+# uv then downloads Python 3.12 and these exact packages into .venv by itself.
+# Versions are pinned to the dev machine's: model/handshape.joblib was saved
+# with scikit-learn 1.9.1 and may not load with another version.
+[project]
+name = "thai-note-hand-signs"
+version = "1.0.0"
+description = "Webcam app that reads the 8 Thai music-note hand signs"
+requires-python = "==3.12.*"
+dependencies = [
+    "numpy==2.5.5",
+    "opencv-python==5.1.0.95",
+    "mediapipe==1.2.3",
+    "scikit-learn==1.9.1",
+    "joblib==1.6.0",
+]
+
+[tool.uv]
+package = false
+# Copy instead of hardlinking from uv's cache: hardlinks fail when the folder is in
+# OneDrive (Desktop/Documents often are), "incompatible hardlinks (os error 396)".
+link-mode = "copy"
