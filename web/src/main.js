@@ -1,8 +1,10 @@
 import { FilesetResolver, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 import { decideNote, predictProbabilities } from "./classifier.js";
+import { getBodyZone, getNoteCandidates, getRaisedHands, getShoulderReference, getWristCropCandidates } from "./position.js";
 import "./style.css";
 
 const labels = ["do", "do_high", "fa", "la", "mi", "re", "sol", "ti"];
+const noteOrder = ["do", "re", "mi", "fa", "sol", "la", "ti", "do_high"];
 const displayNames = {
   do: "Do", re: "Re", mi: "Mi", fa: "Fa", sol: "Sol", la: "La", ti: "Ti", do_high: "High Do",
 };
@@ -26,6 +28,7 @@ const video = element("camera");
 const canvas = element("overlay");
 const context = canvas.getContext("2d");
 let handLandmarker;
+let cropLandmarker;
 let poseLandmarker;
 let model;
 let stream;
@@ -36,6 +39,12 @@ let lastTimestamp = -1;
 let lastSpoken = null;
 let history = [];
 let shownNote = null;
+const processingCanvas = document.createElement("canvas");
+const processingContext = processingCanvas.getContext("2d");
+const cropCanvas = document.createElement("canvas");
+cropCanvas.width = 256;
+cropCanvas.height = 256;
+const cropContext = cropCanvas.getContext("2d");
 
 function setStatus(message, state = "idle") {
   element("status").textContent = message;
@@ -43,18 +52,25 @@ function setStatus(message, state = "idle") {
 }
 
 async function loadModels() {
-  if (handLandmarker && poseLandmarker && model) return;
+  if (handLandmarker && cropLandmarker && poseLandmarker && model) return;
   setStatus("กำลังโหลดโมเดล…", "loading");
   element("help-text").textContent = "ดาวน์โหลดโมเดลครั้งแรก โปรดรอสักครู่";
   const vision = await FilesetResolver.forVisionTasks("/wasm");
-  const [hand, pose, classifier] = await Promise.all([
+  const [hand, crop, pose, classifier] = await Promise.all([
     HandLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: "/models/hand_landmarker.task" },
       runningMode: "VIDEO",
       numHands: 2,
-      minHandDetectionConfidence: 0.2,
-      minHandPresenceConfidence: 0.2,
+      minHandDetectionConfidence: 0.3,
+      minHandPresenceConfidence: 0.3,
       minTrackingConfidence: 0.4,
+    }),
+    HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: "/models/hand_landmarker.task" },
+      runningMode: "IMAGE",
+      numHands: 1,
+      minHandDetectionConfidence: 0.3,
+      minHandPresenceConfidence: 0.3,
     }),
     PoseLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: "/models/pose_landmarker_full.task" },
@@ -67,6 +83,7 @@ async function loadModels() {
     }),
   ]);
   handLandmarker = hand;
+  cropLandmarker = crop;
   poseLandmarker = pose;
   model = classifier;
 }
@@ -85,24 +102,57 @@ function handFeatures(hand, width, height, isLeft) {
   return points.flatMap(point => [point[0] * (isLeft ? -1 : 1) / scale, point[1] / scale, point[2] / scale]);
 }
 
-function getHandHeight(hands, pose, width, height) {
-  if (!pose?.length) return null;
-  const body = pose[0];
-  const left = body[11];
-  const right = body[12];
-  if (!left || !right || left.visibility < 0.5 || right.visibility < 0.5
-      || left.x < 0 || left.x >= 1 || right.x < 0 || right.x >= 1
-      || left.y < 0 || left.y >= 1 || right.y < 0 || right.y >= 1) return null;
-  const shoulderX = (left.x - right.x) * width;
-  const shoulderY = (left.y - right.y) * height;
-  const shoulderWidth = Math.hypot(shoulderX, shoulderY);
-  if (shoulderWidth < 1) return null;
-  const centerY = hands.length
-    ? hands.reduce((sum, hand) => sum + hand.reduce((total, point) => total + point.y, 0) / hand.length, 0)
-      / hands.length * height
-    : null;
-  if (centerY === null) return null;
-  return (((left.y + right.y) / 2) * height - centerY) / shoulderWidth;
+function augmentWristCrops(hands, handedness, pose) {
+  if (hands.length >= 2 || !pose.length) return;
+  const shoulders = getShoulderReference(pose, processingCanvas.width, processingCanvas.height);
+  if (!shoulders) return;
+
+  const candidates = getWristCropCandidates(
+    pose, processingCanvas.width, processingCanvas.height, shoulders);
+  for (const candidate of candidates) {
+    const alreadyFound = hands.some(hand => {
+      const center = hand.reduce((sum, point) => ({
+        x: sum.x + point.x / hand.length,
+        y: sum.y + point.y / hand.length,
+      }), { x: 0, y: 0 });
+      return Math.hypot(center.x * processingCanvas.width - candidate.centerX,
+        center.y * processingCanvas.height - candidate.centerY) < 0.5 * candidate.size;
+    });
+    if (alreadyFound) continue;
+
+    cropContext.fillStyle = "#000";
+    cropContext.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+    cropContext.drawImage(
+      processingCanvas, candidate.x, candidate.y, candidate.size, candidate.size,
+      0, 0, cropCanvas.width, cropCanvas.height,
+    );
+    const cropResult = cropLandmarker.detect(cropCanvas);
+    for (const [index, points] of (cropResult.landmarks ?? []).entries()) {
+      const mapped = points.map(point => ({
+        x: (candidate.x + point.x * candidate.size) / processingCanvas.width,
+        y: (candidate.y + point.y * candidate.size) / processingCanvas.height,
+        z: point.z * candidate.size / processingCanvas.width,
+      }));
+      const center = mapped.reduce((sum, point) => ({
+        x: sum.x + point.x / mapped.length,
+        y: sum.y + point.y / mapped.length,
+      }), { x: 0, y: 0 });
+      const duplicate = hands.some(hand => {
+        const existing = hand.reduce((sum, point) => ({
+          x: sum.x + point.x / hand.length,
+          y: sum.y + point.y / hand.length,
+        }), { x: 0, y: 0 });
+        return Math.hypot((center.x - existing.x) * processingCanvas.width,
+          (center.y - existing.y) * processingCanvas.height) < 0.3 * candidate.size;
+      });
+      if (!duplicate) {
+        hands.push(mapped);
+        handedness.push(cropResult.handedness?.[index] ?? []);
+      }
+      if (hands.length >= 2) break;
+    }
+    if (hands.length >= 2) break;
+  }
 }
 
 function stabilize(note, timestamp) {
@@ -135,12 +185,13 @@ function speak(note) {
   }
 }
 
-function drawLandmarks(hands, pose, width, height) {
+function drawLandmarks(hands, activeHands, pose, width, height) {
   context.clearRect(0, 0, width, height);
   context.lineWidth = Math.max(2, width / 320);
-  context.strokeStyle = "#69e0b0";
-  context.fillStyle = "#fff";
-  for (const hand of hands) {
+  const activeIndices = new Set(activeHands.map(hand => hand.index));
+  for (const [index, hand] of hands.entries()) {
+    context.strokeStyle = activeIndices.has(index) ? "#69e0b0" : "#7f8798";
+    context.fillStyle = activeIndices.has(index) ? "#fff" : "#a4a9b5";
     context.beginPath();
     for (const [start, end] of connections) {
       context.moveTo(hand[start].x * width, hand[start].y * height);
@@ -171,16 +222,22 @@ function render(hands, handedness, pose, timestamp) {
   const height = video.videoHeight;
   canvas.width = width;
   canvas.height = height;
-  drawLandmarks(hands, pose, width, height);
+  const shoulders = getShoulderReference(pose, processingCanvas.width, processingCanvas.height);
+  const activeHands = getRaisedHands(hands, handedness, shoulders, processingCanvas.height);
+  const handHeight = activeHands.length
+    ? activeHands.reduce((sum, hand) => sum + hand.height, 0) / activeHands.length
+    : null;
+  drawLandmarks(hands, activeHands, pose, width, height);
 
   let result = { note: null, confidence: 0 };
-  const handHeight = getHandHeight(hands, pose, width, height);
-  if (hands.length && handHeight !== null) {
+  if (activeHands.length) {
     const probabilities = new Array(labels.length).fill(0);
-    for (const [index, hand] of hands.entries()) {
-      const isLeft = handedness?.[index]?.[0]?.categoryName === "Left";
-      const values = predictProbabilities(handFeatures(hand, width, height, isLeft), model);
-      values.forEach((value, index) => { probabilities[index] += value / hands.length; });
+    for (const [index, hand] of activeHands.entries()) {
+      const values = predictProbabilities(
+        handFeatures(hand.landmarks, processingCanvas.width, processingCanvas.height, hand.isLeft), model);
+      values.forEach((value, classIndex) => {
+        probabilities[classIndex] += value / activeHands.length;
+      });
     }
     result = decideNote(probabilities, labels, handHeight, zones);
   }
@@ -189,13 +246,25 @@ function render(hands, handedness, pose, timestamp) {
   speak(confirmed);
   element("note-name").textContent = confirmed ? displayNames[confirmed] : "—";
   element("note-caption").textContent = confirmed ? "ตรวจพบท่ามือแล้ว" : "รอท่ามือ";
-  element("height-value").textContent = handHeight === null ? "ไม่เห็นไหล่" : `${handHeight >= 0 ? "+" : ""}${handHeight.toFixed(2)}`;
-  element("confidence-value").textContent = confirmed ? `${(result.confidence * 100).toFixed(0)}%` : "—";
+  const position = shoulders
+    ? activeHands.length
+      ? `${getBodyZone(handHeight)} · ${handHeight >= 0 ? "+" : ""}${handHeight.toFixed(2)}×ช่วงไหล่`
+      : hands.length ? "มืออยู่ต่ำกว่าระดับโน้ต" : "ยังไม่พบมือ"
+    : "ไม่เห็นไหล่";
+  const candidates = getNoteCandidates(handHeight, noteOrder, zones).map(label => displayNames[label]);
+  element("height-value").textContent = position;
+  element("position-help").textContent = candidates.length
+    ? `ระดับนี้พบได้ในช่วง: ${candidates.join(" / ")}`
+    : "ยกมือให้อยู่ในเฟรมและเห็นไหล่ทั้งสองข้าง";
+  element("confidence-value").textContent = confirmed && confirmed === result.note
+    ? `${(result.confidence * 100).toFixed(0)}%`
+    : result.note ? "กำลังยืนยัน…" : "—";
 
   if (!hands.length) setStatus("ไม่พบมือ", "idle");
-  else if (handHeight === null) setStatus("ขยับให้เห็นไหล่ทั้งสองข้าง", "warning");
+  else if (!shoulders) setStatus("ขยับให้เห็นไหล่ทั้งสองข้าง", "warning");
+  else if (!activeHands.length) setStatus("ยกมือขึ้นมาในเฟรม", "warning");
   else if (confirmed) setStatus("ตรวจพบท่ามือ", "active");
-  else setStatus("กำลังตรวจจับท่ามือ…", "warning");
+  else setStatus("จัดท่ามือตามภาพตัวอย่าง", "warning");
 }
 
 function animationFrame() {
@@ -205,9 +274,17 @@ function animationFrame() {
   }
   const timestamp = Math.max(performance.now(), lastTimestamp + 1);
   lastTimestamp = timestamp;
-  const handResult = handLandmarker.detectForVideo(video, timestamp);
-  const poseResult = poseLandmarker.detectForVideo(video, timestamp);
-  render(handResult.landmarks ?? [], handResult.handedness ?? [], poseResult.landmarks ?? [], timestamp);
+  const scale = Math.max(1, 720 / video.videoHeight);
+  processingCanvas.width = Math.round(video.videoWidth * scale);
+  processingCanvas.height = Math.round(video.videoHeight * scale);
+  processingContext.drawImage(video, 0, 0, processingCanvas.width, processingCanvas.height);
+  const handResult = handLandmarker.detectForVideo(processingCanvas, timestamp);
+  const poseResult = poseLandmarker.detectForVideo(processingCanvas, timestamp);
+  const hands = [...(handResult.landmarks ?? [])];
+  const handedness = [...(handResult.handedness ?? [])];
+  const pose = poseResult.landmarks ?? [];
+  augmentWristCrops(hands, handedness, pose);
+  render(hands, handedness, pose, timestamp);
   requestAnimationFrame(animationFrame);
 }
 
@@ -249,6 +326,7 @@ function stopCamera() {
   element("note-name").textContent = "—";
   element("note-caption").textContent = "รอท่ามือ";
   element("height-value").textContent = "—";
+  element("position-help").textContent = "ยกมือให้อยู่ในเฟรมและเห็นไหล่ทั้งสองข้าง";
   element("confidence-value").textContent = "—";
   history = [];
   shownNote = null;
@@ -276,5 +354,6 @@ canvas.classList.add("mirrored");
 window.addEventListener("beforeunload", () => {
   stopCamera();
   handLandmarker?.close();
+  cropLandmarker?.close();
   poseLandmarker?.close();
 });
